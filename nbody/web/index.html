@@ -1,0 +1,209 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Computadora Orbital · problema de N cuerpos</title>
+  <link rel="stylesheet" href="css/style.css" />
+
+  <!-- Three.js se carga como módulo ES desde CDN (versión fijada). `three/addons/` da acceso a OrbitControls. -->
+  <script type="importmap">
+  {
+    "imports": {
+      "three": "https://cdn.jsdelivr.net/npm/three@0.165.0/build/three.module.js",
+      "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.165.0/examples/jsm/"
+    }
+  }
+  </script>
+</head>
+<body>
+  <div id="stage"></div>
+
+  <!-- HUD superior -->
+  <header class="hud">
+    <div class="brand">
+      <span class="dot"></span>
+      <div>
+        <h1>Computadora orbital</h1>
+        <p id="scenario-title">—</p>
+      </div>
+    </div>
+    <div class="readout">
+      <div class="clock" id="clock">T+ 000.00</div>
+      <div class="focus">FOCO · <b id="focus-name">CENTRO DE MASAS</b></div>
+      <div class="badge" id="status-badge">en pausa</div>
+    </div>
+  </header>
+
+  <!-- Ayuda rápida del mouse -->
+  <div class="hint-bar" id="hint-bar">
+    <span><b>Arrastra</b> un objeto para moverlo</span>
+    <span><b>Punta de la flecha</b> = velocidad</span>
+    <span><kbd>F</kbd> / doble clic: centrar</span>
+    <span><kbd>M</kbd> mapa</span>
+    <span><kbd>V</kbd> modo realista</span>
+    <span><kbd>,</kbd> <kbd>.</kbd> tiempo atrás / adelante</span>
+    <span><kbd>Shift</kbd> altura</span>
+    <span><kbd>Supr</kbd> borrar</span>
+  </div>
+
+  <button class="panel-toggle" id="panel-toggle" title="Mostrar / ocultar panel (H)">≡</button>
+
+  <!-- Panel de control -->
+  <aside class="panel" id="panel">
+    <div class="panel-head">
+      <span class="panel-title">Centro de mando</span>
+      <button id="btn-settings" class="gear" title="Configuración (G)"><i>⚙</i> Configuración</button>
+    </div>
+
+    <section class="blk">
+      <select id="scenario"></select>
+      <p class="desc clamp" id="scenario-desc" title="Clic para leer todo"></p>
+    </section>
+
+    <section class="blk">
+      <div class="transport">
+        <button id="btn-play" class="primary play"><i>▶</i><span>Play</span></button>
+        <button id="btn-step" class="tr" title="Avanza un fotograma (en pausa)"><i>⏭</i><span>Paso</span></button>
+        <button id="btn-reset" class="tr" title="Vuelve al estado inicial (R)"><i>↺</i><span>Reiniciar</span></button>
+      </div>
+
+      <div class="ctl">
+        <div class="ctl-head"><span>Rebobinar</span><output id="hist-out">—</output></div>
+        <input id="hist" type="range" min="0" max="0" step="1" value="0" />
+      </div>
+
+      <div class="ctl">
+        <div class="ctl-head"><span>Velocidad</span><output id="spf-out"></output></div>
+        <input id="spf" type="range" min="1" max="120" step="1" />
+      </div>
+
+      <label class="switch" title="Los cuerpos se fusionan al tocarse">
+        <input id="collisions" type="checkbox" /><i class="knob"></i>
+        <span>Colisiones</span>
+      </label>
+    </section>
+
+    <section class="blk">
+      <div class="seg cam-grid">
+        <button id="btn-map" title="Vista cenital, como el mapa de la nave (M)"><i>◎</i><span>Mapa</span></button>
+        <button id="btn-focus" title="Centrar la cámara en el objeto seleccionado (F)"><i>⌖</i><span>Centrar</span></button>
+        <button id="btn-com" title="Centrar en el centro de masas (C)"><i>✛</i><span>CM</span></button>
+        <button id="btn-cam" title="Volver al encuadre inicial"><i>⟲</i><span>Encuadre</span></button>
+      </div>
+    </section>
+
+    <details class="sec" open>
+      <summary>Añadir objeto</summary>
+      <div class="add-grid">
+        <button data-add="star" class="g-star" title="Añadir un Sol"><b></b>Sol</button>
+        <button data-add="planet" class="g-planet" title="Añadir un planeta"><b></b>Planeta</button>
+        <button data-add="comet" class="g-comet" title="Añadir un cometa (con cola)"><b></b>Cometa</button>
+        <button data-add="blackhole" class="g-bh" title="Añadir un agujero negro"><b></b>Agujero</button>
+      </div>
+      <p class="hint">Elige uno y haz clic en la escena. Arrastra antes de soltar para darle velocidad.</p>
+    </details>
+
+    <details class="sec" open>
+      <summary>Objeto seleccionado</summary>
+      <div class="sel-title"><i class="swatch" id="sel-swatch"></i><b id="sel-name">—</b> <span id="sel-type"></span></div>
+      <dl class="stats wide">
+        <dt>Velocidad</dt><dd id="sel-speed">—</dd>
+        <dt>Posición</dt><dd id="sel-pos">—</dd>
+        <dt>Masa</dt><dd id="sel-mass">—</dd>
+      </dl>
+      <div class="btn-row quiet">
+        <button id="btn-v0" title="Dejarlo en reposo">Reposo</button>
+        <button id="btn-orbit" title="Órbita circular alrededor del Sol que más lo atrae">Órbita</button>
+        <button id="btn-del" class="danger" title="Eliminar (tecla Supr)">Borrar</button>
+      </div>
+    </details>
+
+    <details class="sec">
+      <summary>Masas <small>escala log</small></summary>
+      <div id="mass-sliders"></div>
+    </details>
+
+    <details class="sec">
+      <summary>Diagnóstico</summary>
+      <dl class="stats">
+        <dt>t</dt><dd id="s-t">0</dd>
+        <dt>E</dt><dd id="s-e">—</dd>
+        <dt>ΔE/E₀</dt><dd id="s-de">—</dd>
+        <dt>|L|</dt><dd id="s-l">—</dd>
+        <dt>Δ|L|</dt><dd id="s-dl">—</dd>
+        <dt>|P|</dt><dd id="s-p">—</dd>
+        <dt>r<sub>min</sub></dt><dd id="s-rmin">—</dd>
+      </dl>
+      <canvas id="chart-energy" class="chart" title="log₁₀|ΔE/E₀| frente al tiempo: debe quedarse casi plana"></canvas>
+      <p class="hint">Energía: cuanto más plana la línea, mejor la simulación.</p>
+    </details>
+
+    <details class="sec">
+      <summary>Caos · Lyapunov</summary>
+      <div class="btn-row">
+        <button id="btn-twin" class="accent">⚡ Lanzar gemelo</button>
+        <button id="btn-twin-off">Quitar</button>
+      </div>
+      <label class="row"><span>Perturbación δ₀</span>
+        <select id="d0">
+          <option value="1e-6">10⁻⁶</option>
+          <option value="1e-8" selected>10⁻⁸</option>
+          <option value="1e-10">10⁻¹⁰</option>
+        </select>
+      </label>
+      <label class="check"><input id="ghosts" type="checkbox" checked /> mostrar gemelo (alambre blanco)</label>
+      <canvas id="chart-lyap" class="chart"></canvas>
+      <div class="lyap-readout" id="lyap-readout">Sin gemelo activo.</div>
+      <p class="hint">Recta ascendente en escala log = divergencia exponencial = caos.</p>
+    </details>
+  </aside>
+
+  <!-- Configuración: ventana aparte (botón ⚙ del panel o tecla G) -->
+  <aside class="drawer" id="settings" aria-label="Configuración">
+    <div class="drawer-head">
+      <span class="panel-title">Configuración</span>
+      <button id="settings-close" class="x" title="Cerrar (G)">✕</button>
+    </div>
+
+    <details class="sec" open><summary>Vista</summary>
+      <label class="switch"><input id="labels" type="checkbox" checked /><i class="knob"></i><span>etiquetas de objetos</span></label>
+      <label class="switch"><input id="follow" type="checkbox" checked /><i class="knob"></i><span>seguir centro de masas</span></label>
+      <label class="switch"><input id="show-vec" type="checkbox" checked /><i class="knob"></i><span>mostrar flechas de velocidad</span></label>
+      <label class="row"><span>Tamaño flechas</span><input id="arrow-scale" type="range" min="-0.7" max="0.7" step="0.01" value="0" /><output id="arrow-scale-out">×1.00</output></label>
+      <label class="row"><span>Estela</span><input id="trail" type="range" min="50" max="6000" step="50" value="1500" /><output id="trail-out"></output></label>
+      <div class="btn-row"><button id="btn-clear">✕ Borrar estelas</button></div>
+      <label class="switch"><input id="grid" type="checkbox" checked /><i class="knob"></i><span>malla espacio-tiempo</span></label>
+      <label class="row"><span>Curvatura</span><input id="fabric" type="range" min="0" max="2.5" step="0.05" value="1" /><output id="fabric-out">×1.00</output></label>
+      <label class="switch"><input id="lens" type="checkbox" checked /><i class="knob"></i><span>lente gravitatoria del agujero negro</span></label>
+      <label class="switch"><input id="realistic" type="checkbox" /><i class="knob"></i><span><b>modo realista</b> <kbd>V</kbd><small>todo a oscuras salvo lo que ilumina una estrella</small></span></label>
+      <label class="switch"><input id="shadows" type="checkbox" checked /><i class="knob"></i><span>sombras y eclipses <small>(modo realista)</small></span></label>
+    </details>
+
+    <details class="sec" open><summary>Física</summary>
+      <label class="row"><span>Suavizado ε</span><input id="eps" type="range" min="-4" max="-0.5" step="0.01" /><output id="eps-out"></output></label>
+      <p class="hint">ε evita fuerzas infinitas en encuentros muy cercanos: menor = más fiel.</p>
+      <label class="row"><span>Escala de v</span><input id="vscale" type="range" min="0.5" max="1.5" step="0.005" value="1" /><output id="vscale-out">×1.000</output></label>
+      <label class="switch"><input id="pause-edit" type="checkbox" checked /><i class="knob"></i><span>pausar mientras arrastro</span></label>
+      <p class="hint">Integrador (Yoshida 4.º orden) y paso de tiempo: automáticos.</p>
+    </details>
+
+    <details class="sec" open><summary>Escenas <small>guardar y compartir</small></summary>
+      <div class="btn-row">
+        <button id="btn-save" title="Descarga la escena actual como archivo .json">Guardar</button>
+        <button id="btn-load" title="Abre un archivo de escena .json">Cargar</button>
+        <button id="btn-link" title="Copia un enlace que reabre esta escena">Enlace</button>
+      </div>
+      <input id="file-scene" type="file" accept=".json,application/json" hidden />
+      <p class="hint">Guarda cuerpos, ajustes y cámara. El enlace lleva la escena dentro.</p>
+    </details>
+
+    <footer>
+      Atajos: <kbd>Espacio</kbd> play/pausa · <kbd>R</kbd> reiniciar · <kbd>,</kbd> <kbd>.</kbd> paso atrás/adelante (en pausa) · <kbd>H</kbd> panel · <kbd>G</kbd> configuración · <kbd>F</kbd> centrar · <kbd>C</kbd> centro de masas · <kbd>M</kbd> mapa · <kbd>V</kbd> modo realista · <kbd>Supr</kbd> borrar · <kbd>Esc</kbd> cancelar. Arrastra el fondo para orbitar, rueda para zoom, clic derecho para desplazar.
+    </footer>
+  </aside>
+
+  <div class="toast" id="toast"></div>
+  <script type="module" src="js/main.js"></script>
+</body>
+</html>
